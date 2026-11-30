@@ -1,0 +1,41 @@
+# Production-like stack:  web (nginx + SPA, proxies /api)  ->  api (Fastify)  ->  PostgreSQL (RLS)
+#
+#   docker compose up --build -d
+#   docker compose exec api node dist/db/seed.js      # demo tenants & users
+#   open http://localhost:8080
+name: saas-platform
+
+services:
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    image: ${IMAGE_PREFIX:-saas-platform}-web:${TAG:-local}
+    ports: ['8080:80']
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    image: ${IMAGE_PREFIX:-saas-platform}-api:${TAG:-local}
+    environment:
+      DATABASE_URL: postgres://saas:saas@postgres:5432/saas
+      SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-change-me-0123456789}
+      APP_URL: http://localhost:8080
+      LOG_LEVEL: info
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: saas
+      POSTGRES_PASSWORD: saas
+      POSTGRES_DB: saas
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U saas -d saas']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
